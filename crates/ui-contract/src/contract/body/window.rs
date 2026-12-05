@@ -775,7 +775,11 @@ impl BodyHooks<'_> {
             Mount::Layer(overlay) | Mount::Viewport { fallback: overlay, .. } => overlay.movable && stands.band,
             _ => props.header.is_some_and(|header| header.band == crate::contract::DragBand::Move) && stands.band,
         };
-        let band = move_band(props, regions, rect);
+        // A movable dialog moves from any empty part of its card, not only its title band: the band lies under the
+        // body's children too, so a field, a list or a button keeps its press and a drag in a text box selects.
+        let card =
+            matches!(&props.mount, Mount::Layer(overlay) | Mount::Viewport { fallback: overlay, .. } if super::placement::kept_for_session(overlay));
+        let band = if card && os.is_none() && !moves_window { rect } else { move_band(props, regions, rect) };
         if props.header.is_some() && movable && band.is_positive() {
             // The band lies under the line's own parts and children, like the reorder band, so they keep their presses.
             // On a window the OS frames (macOS `Inset`) it keeps the arrow, as an OS title bar does: the OS's resize

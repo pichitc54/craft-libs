@@ -54,17 +54,26 @@ pub(super) struct PlacementSlot<'s> {
     save: Option<&'s SaveKey>,
     controlled: Option<Placement>,
     anchored: bool,
+    /// The placement outlives the layer's hiding, for the session ([`kept_for_session`]).
+    session: bool,
+}
+
+/// Whether a layer with no save key keeps where the user moved it for the rest of the session: a movable modal
+/// dialog reopens where it was left, as each dialog kind is one place the user arranges, until the app quits.
+pub(crate) fn kept_for_session(overlay: &crate::contract::Overlay) -> bool {
+    overlay.movable && overlay.rank.is_modal()
 }
 
 impl<'s> PlacementSlot<'s> {
     pub(super) fn new(stage: &'s mut MemoryStage, id: Id, save: Option<&'s SaveKey>, overlay: &crate::contract::Overlay) -> Self {
         let anchored = matches!(overlay.place, Place::Anchored { .. });
-        PlacementSlot { stage, id, save, controlled: Placement::given(overlay), anchored }
+        PlacementSlot { stage, id, save, controlled: Placement::given(overlay), anchored, session: kept_for_session(overlay) }
     }
 
     fn stored(&mut self) -> &mut Placement {
         match self.save {
             Some(key) => self.stage.saved::<Placement>(key),
+            None if self.session => self.stage.session::<Placement>(placement_id(self.id)),
             None => self.stage.shown::<Placement>(placement_id(self.id)),
         }
     }
@@ -86,9 +95,10 @@ impl<'s> PlacementSlot<'s> {
 
 /// The placement of `id` as the last pass left it, read without opening a stage: the layer host places by it before
 /// the container's own pass runs.
-fn placement_of(ctx: &Context, id: Id, save: Option<&SaveKey>) -> Placement {
+fn placement_of(ctx: &Context, id: Id, save: Option<&SaveKey>, session: bool) -> Placement {
     match save {
         Some(key) => MemoryStage::peek_saved(ctx, key),
+        None if session => MemoryStage::peek_session(ctx, placement_id(id)),
         None => MemoryStage::peek(ctx, placement_id(id)),
     }
 }
@@ -129,7 +139,7 @@ fn resting_placement(
     if let Some(given) = Placement::given(overlay) {
         return given;
     }
-    let mut placement = placement_of(ctx, id, save);
+    let mut placement = placement_of(ctx, id, save, kept_for_session(overlay));
     let (Some(default), Place::Float(float), true) = (overlay.size, &overlay.place, overlay.fit == OverlayFit::Resizable) else {
         return placement;
     };
